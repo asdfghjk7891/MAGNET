@@ -15,6 +15,7 @@ from models.recurrent import GRU, LSTM, EmptyModel
 from models.argus import (detector_lanl_rref, detector_lanl_late_rref, detector_lanl_uniflows_rref,
                           detector_optc_rref, detector_optc_late_rref, detector_optc_earlyfusion_rref,
                           detector_cert_rref, detector_pico_late_rref)
+from baselines.euler.euler import detector_euler_lanl_rref, detector_euler_pico_rref
 from classification import classification
 
 
@@ -31,7 +32,8 @@ def set_seed(seed):
 def args():
     ap = ArgumentParser()
     ap.add_argument('-d', '--delta', type=float, default=1)
-    ap.add_argument('-e', '--encoder_name', type=str.upper, default="ARGUS")
+    ap.add_argument('-e', '--encoder_name', type=str.upper, default="ARGUS",
+                    help='ARGUS: ARGUS/MAGNET, EULER: 비교 모델 Euler')
     ap.add_argument('-r', '--rnn', choices=['GRU', 'LSTM', 'NONE'], type=str.upper, default="GRU")
     ap.add_argument('-H', '--hidden', type=int, default=32)
     ap.add_argument('-z', '--zdim', type=int, default=16)
@@ -150,10 +152,21 @@ def args():
         raise NotImplementedError('Only OpTC, LANL, CERT, PICO data sets are supported.')
 
     # Convert from str to function pointer
-    if args.encoder_name != 'ARGUS':
+    if args.encoder_name not in ('ARGUS', 'EULER'):
         raise NotImplementedError("wrong encoder", args.encoder_name, args.dataset)
 
-    if args.dataset.startswith('L'):
+    if args.encoder_name == 'EULER':
+        # 비교 모델 Euler. 인증 그래프만 사용
+        if args.flows:
+            print("Euler는 플로우를 사용하지 않음. --flows 무시")
+            args.flows = False
+        if args.dataset.startswith('L'):
+            args.encoder = detector_euler_lanl_rref
+        elif args.dataset.startswith('P'):
+            args.encoder = detector_euler_pico_rref
+        else:
+            raise NotImplementedError("Euler는 LANL, PICO만 지원")
+    elif args.dataset.startswith('L'):
         if args.flows and args.fusion == 'late':
             args.encoder = detector_lanl_late_rref
         elif args.flows and args.fusion == 'uniflows':

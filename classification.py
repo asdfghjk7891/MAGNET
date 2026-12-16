@@ -16,7 +16,7 @@ TMP_FILE = 'tmp.dat'
 
 # 융합 방식과 seed별 체크포인트 경로
 def ckpt_path(args):
-    fusion = args.fusion if args.flows else 'noflows'
+    fusion = 'euler' if args.encoder_name == 'EULER' else (args.fusion if args.flows else 'noflows')
     bro = '_bro' if args.bro else ''
     return f'./Exps/model_save_{args.dataset}{bro}_{fusion}_seed{args.seed}.pkl'
 
@@ -118,7 +118,7 @@ def save_results(stats, args, OUTPATH):
             'Dataset'  : dataset_name,
             'Loss'     : loss_name,
             'Flows'    : args.flows,
-            'Fusion'   : args.fusion if args.flows else 'none',
+            'Fusion'   : 'euler' if args.encoder_name == 'EULER' else (args.fusion if args.flows else 'none'),
             'Bro'      : args.bro,
             'Seed'     : args.seed,
             'LR'       : args.lr,
@@ -154,6 +154,7 @@ def save_results(stats, args, OUTPATH):
         f.write(f"데이터셋  : {dataset_name}\n")
         f.write(f"Loss 함수 : {loss_name}\n")
         f.write(f"실험 시각 : {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"Encoder   : {args.encoder_name}\n")
         f.write(f"Flows     : {args.flows} / Fusion: {args.fusion if args.flows else 'none'} / Bro: {args.bro} / Seed: {args.seed}\n")
         f.write(f"LR        : {args.lr} / Delta: {args.delta}s / Patience: {args.patience}\n")
         f.write("-" * 60 + "\n")

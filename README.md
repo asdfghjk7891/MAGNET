@@ -1,170 +1,115 @@
-# MAGNET: Multi-modal Attack-aware Graph NETwork
+# MAGNET
 
-인증 로그와 네트워크 플로우를 모달리티별 인코더로 따로 처리한 뒤 임베딩 단계에서 결합하는(Late Fusion) 그래프 기반 내부 이동 탐지 모델.
-[ARGUS](https://github.com/C0ldstudy/Argus) (Xu et al., IEEE S&P 2024) 코드를 기반으로 구현하였다.
+**MAGNET: Late Fusion 기반 멀티모달 그래프 이상 탐지**
 
-인천대학교 정보통신공학과 졸업논문 (202302916 이용비)
+MAGNET(Multi-modal Attack-aware Graph NETwork)은 인증 로그와 네트워크 플로우를 서로 다른 그래프 인코더로 처리한 뒤, 노드 임베딩 단계에서 합치는(Late Fusion) 내부 이동(lateral movement) 탐지 모델입니다.
+[ARGUS](https://github.com/C0ldstudy/Argus) (Xu et al., IEEE S&P 2024) 코드를 기반으로 구현했습니다.
+LANL 데이터셋에서 MAGNET의 평균 AP는 ARGUS의 Early Fusion보다 20.2% 높았습니다. 인증 로그만 쓰는 Euler보다는 약 5.3배, PIKACHU보다는 약 66배 높았습니다.
 
-```mermaid
-flowchart LR
-    A["인증 특징 (3차원)"] --> AE["Auth Encoder<br/>EW 층(GCN) x3 + EF 층(NNConv)"]
-    G["인증 그래프"] --> AE
-    G --> FE
-    F["플로우 특징 (7차원)"] --> FE["Flows Encoder<br/>EW 층(GCN) x3 + EF 층(NNConv)"]
-    AE -->|z_auth| C["결합 층<br/>연결 → 선형 → tanh"]
-    FE -->|z_flows| C
-    C --> R[GRU] --> D[내적 디코더] --> S[이상 점수]
-```
+## Setup
 
-두 인코더는 같은 인증 그래프와 엣지 가중치를 입력받고, 마지막 EF 층에 들어가는 엣지 특징만 다르다.
-
-## 구조
+### Python Environment
 
 ```
-main.py                  실행 (옵션, 데이터셋/모델 선택)
-classification.py        학습, 컷오프 결정, 테스트, 결과 저장
-utils.py                 평가 지표
-models/
-  argus.py               인코더 (Uni-Auth, Uni-Flows, Early Fusion, Late Fusion)와 손실 함수
-  recurrent.py           GRU / LSTM
-loaders/
-  split_*.py             원본 데이터 전처리
-  load_*.py              스냅샷 그래프 로더
-  tdata.py, load_utils.py
-analysis/
-  lanl_coverage.py       LANL 노드 커버리지 (요건 1)
-  optc_node_coverage.py  OpTC 노드 커버리지 (요건 1)
-  cert_node_coverage.py  CERT 노드 커버리지 (요건 1)
-  lanl_aens.py           LANL AENS (요건 4)
-  optc_aens.py           OpTC AENS (요건 4)
-libauc/                  ARGUS에 포함된 LibAUC (AP loss, SOAP optimizer)
-```
-
-## 환경
-
-- Windows 10, Python 3.9, PyTorch 2.0.1 (CUDA 11.8), PyTorch Geometric 2.2.0
-- Intel i5-10400F, RAM 32GB, NVIDIA RTX 3060Ti (8GB)
-
-```
-conda create -n argus python==3.9
-conda activate argus
+conda create -n magnet python==3.9
+conda activate magnet
 pip install torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
 pip install torch_scatter torch_sparse torch_cluster torch_spline_conv torch_geometric==2.2.0 --find-links https://data.pyg.org/whl/torch-2.0.1+cu118.html
 pip install -r requirements.txt
 ```
 
-## 데이터 준비
+실험 환경: Windows 10, Intel i5-10400F, RAM 32GB, NVIDIA RTX 3060Ti (8GB)
 
-모든 명령은 저장소 최상위 폴더에서 실행한다. 전처리 결과는 `./data/` 아래에 저장되며, 원본 위치가 다르면 각 `split_*.py` 상단의 경로를 바꾼다.
+### Dataset
 
-### LANL
+4개 데이터셋을 사용했습니다. 각 데이터셋에서 주 모달리티는 그래프를 만들고, 보조 모달리티는 같은 엣지의 특징으로 붙습니다.
 
-https://csr.lanl.gov/data/cyber1/ 에서 `auth.txt`, `flows.txt`, `redteam.txt`를 받아 `data/`에 둔다.
-```
-python loaders/split_lanl.py
-```
+* **LANL** ([link](https://csr.lanl.gov/data/cyber1/)): `auth.txt.gz`, `flows.txt.gz`, `redteam.txt.gz`를 사용합니다. 주 모달리티는 인증 로그(auth), 보조 모달리티는 네트워크 플로우(flows)입니다. ARGUS와 같이 두 데이터가 함께 수집된 14일 구간만 사용합니다.
+* **OpTC** ([link](https://github.com/FiveDirections/OpTC-data)): [ARGUS](https://github.com/C0ldstudy/Argus)가 제공하는 OpTC 전처리 데이터(FLOW 오브젝트의 START 이벤트)를 사용합니다. 여기에 eCAR 로그 중 bro와 연계된 부분(`ecar-bro/**/*.ecarbro.json.gz`)과 Zeek(bro) `conn` 로그를 더했습니다. eCAR와 bro 사이의 타임스탬프 오프셋(8,028초) 보정과 IP–hostname 매핑이 전처리에 포함되어 있습니다.
+* **CERT r6.2** ([link](https://kilthub.cmu.edu/articles/dataset/Insider_Threat_Test_Dataset/12841247)): `r6.2/http.csv`(주, user→domain), `r6.2/device.csv`(보조, USB 연결/해제), `answers/insiders.csv`(공격자 정보)를 사용합니다. logon 기반 설정을 재현하려면 `r6.2/logon.csv`도 필요합니다.
+* **PicoDomain** ([link](https://github.com/iHeartGraph/PicoDomain)): `Zeek_Logs/<날짜>/` 아래의 `kerberos.*.log`, `ntlm.*.log`(주), `conn.*.log`(보조), 그리고 공격 레이블용 `Red Log.xlsx`를 사용합니다. 인증 로그와 conn 로그는 Zeek의 연결 식별자(uid)로 대응시킵니다.
 
-### OpTC
+| 데이터셋 | 기간 | 노드 수 | 총 이벤트 | 공격 이벤트 |
+|---|---|---:|---:|---:|
+| LANL | 14일 | 15,610 | 약 2.4억 | 627 |
+| OpTC | 약 8.6일 | 814 | 약 573만 | 21,731 |
+| CERT r6.2 | 515일 | 4,480 | 약 1.17억 | 68,919 |
+| PicoDomain | 3일 | 6 | 6,371 | 2,591 |
 
-[ARGUS 저장소](https://github.com/C0ldstudy/Argus)의 OpTC 전처리 데이터를 `data/`에 두고, DARPA OpTC의 ecar-bro 로그(`data/ecar-bro/`)와 bro conn 로그(`data/bro/`)를 받는다. ecar-bro와 ARGUS 데이터 사이의 시간 오프셋(8,028초) 보정이 전처리에 포함되어 있다.
-```
-python loaders/split_optc_bro.py
-```
+### Preprocessing
 
-### CERT r6.2
-
-https://kilthub.cmu.edu/articles/dataset/Insider_Threat_Test_Dataset/12841247 에서 `r6.2`, `answers`를 받는다. http.csv가 커서 전처리에 2시간 이상 걸린다.
-```
-python loaders/split_cert.py
-```
-
-### PicoDomain
-
-https://github.com/iHeartGraph/PicoDomain 에서 `Zeek_Logs`, `Red Log.xlsx`를 받는다.
-```
-python loaders/split_picodomain.py
-```
-
-## 실행
-
-공통 설정: 학습률 0.01, patience 3, BCE loss, seed 0~4.
-데이터가 `./data/`에 없으면 `--data_path`로 지정한다 (LANL은 `data\lanl\`, 나머지는 `data\`).
-
-### LANL
+원본 데이터 경로는 각 `loaders/split_*.py` 상단에서 바꿉니다. 결과는 `./data/` 아래에 저장됩니다.
 
 ```
-# Uni-Auth
-python main.py --dataset LANL --delta 1 --lr 0.01 --loss bce --gpu --seed 0
-# Uni-Flows
-python main.py --dataset LANL --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion uniflows
-# Early Fusion (ARGUS 원래 구성)
-python main.py --dataset LANL --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion early
-# Late Fusion (MAGNET)
+python loaders/split_lanl.py          # LANL
+python loaders/split_optc_bro.py      # OpTC (ecar-bro + bro conn)
+python loaders/split_cert.py          # CERT r6.2 (http + device)
+python loaders/split_cert_logon.py    # CERT r6.2 (logon + http)
+python loaders/split_picodomain.py    # PicoDomain
+```
+
+## System Structure
+
+![MAGNET structure](figures/magnet_structure.png)
+
+1. 1시간 단위 인증 그래프 G<sub>t</sub>의 각 엣지에 인증 특징(3차원, 계정 종류별 횟수)과 플로우 특징(7차원, 플로우 수와 지속시간·패킷 수·바이트 수의 평균·표준편차)을 붙입니다.
+2. **Auth Encoder**와 **Flows Encoder**는 같은 구조(GCN 3층 + NNConv 1층)를 가지며, 파라미터는 따로 학습합니다. 둘 다 같은 그래프를 처리하고, 마지막 NNConv 층에 각자의 엣지 특징만 넣어 노드 임베딩 z<sub>auth</sub>, z<sub>flows</sub>를 만듭니다.
+3. 두 임베딩을 이어 붙여 z<sub>fused</sub> = tanh(W<sub>f</sub>[z<sub>auth</sub> ‖ z<sub>flows</sub>] + b<sub>f</sub>)로 합칩니다.
+4. GRU가 이전 스냅샷의 은닉 상태를 받아 시간 정보를 반영합니다.
+5. 엣지 양 끝 노드 임베딩의 내적으로 존재 확률 p<sub>e</sub>를 구하고, r<sub>e</sub> = 1 − p<sub>e</sub>를 이상 점수로 씁니다.
+
+ARGUS(Early Fusion)는 두 특징을 10차원 벡터 하나로 이어 붙여 인코더 하나에 넣습니다. 그래서 플로우가 없는 엣지에서는 7차원이 0이 되어 인증 정보의 해석까지 달라집니다. MAGNET에서는 이 0이 Flows Encoder에만 들어가므로 z<sub>auth</sub>는 플로우 유무와 관계없이 같습니다.
+
+## Experiments
+
+모든 실험은 학습률 0.01, patience 3, BCE loss, seed 0~4로 진행했습니다. ARGUS의 기본값인 AP loss는 GPU 메모리를 많이 써서 BCE loss를 사용했습니다. 결과는 `Exps/all_results.csv`에 누적 저장됩니다.
+
+```
 python main.py --dataset LANL --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion late
 ```
 
-가설 검증 실험은 Late Fusion 명령에 옵션을 추가한다.
+* `--dataset`: `LANL`, `OPTC`, `CERT`, `PICO`
+* `--fusion`: `late` (MAGNET), `early` (ARGUS), `uniflows` (플로우만). `--flows`를 빼면 Uni-Auth(인증만)
+* `--encoder_name EULER`: 비교 모델 Euler (`baselines/euler/`)
+* OpTC는 `--bro`를 추가하고, CERT의 `--delta`는 일 단위입니다.
+* LANL 견고성 검증: `--coverage 0.3` (H1), `--gap 500000` (H2), `--auth_stats` (H3)
 
-| 옵션 | 실험 |
-|---|---|
-| `--coverage 0.3` | H1: 플로우 레코드 30%만 사용 |
-| `--gap 500000` | H2: 훈련과 테스트 사이 500,000초 공백 |
-| `--auth_stats` | H3: 플로우 특징 대신 인증 통계 사용 |
+### Summary
 
-플로우 특징은 기본적으로 ARGUS 원래 방식(10,000초 파일 단위)으로 집계된다. 스냅샷마다 그 시간의 플로우만 집계하려면 `--flows_per_snapshot`을 추가한다.
+![Summary](figures/table_summary.png)
 
-### OpTC
+데이터셋별 결과 요약 (seed 0~4 평균). 단일 모달리티는 주 모달리티만 사용한 결과입니다. OpTC는 플로우가 원본 그래프 엣지의 0.35%에만 대응되어, CERT는 http 기반 그래프 기준이라 MAGNET을 의미 있게 적용할 수 없었습니다.
 
-bro 플로우가 기록된 구간에 맞춘 설정 (훈련 0~76,000초, 테스트 560,000~690,000초)
-```
-python main.py --dataset OPTC --bro --delta 1 --lr 0.01 --loss bce --gpu --seed 0
-python main.py --dataset OPTC --bro --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion late
-```
+### LANL
 
-### CERT r6.2
+![LANL](figures/table_lanl.png)
 
-`--delta`는 일 단위.
-```
-python main.py --dataset CERT --delta 1 --lr 0.01 --loss bce --gpu --seed 0
-python main.py --dataset CERT --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion late
-```
+LANL 결과 (seed 0~4 평균). ΔAP는 Uni-Auth 대비 변화율입니다. PIKACHU는 ARGUS 논문이 같은 구간에서 보고한 값을 인용했습니다.
 
 ### PicoDomain
 
-```
-python main.py --dataset PICO --delta 1 --lr 0.01 --loss bce --gpu --seed 0
-python main.py --dataset PICO --delta 1 --lr 0.01 --loss bce --gpu --seed 0 --flows --fusion late
-```
+![PicoDomain](figures/table_picodomain.png)
 
-결과는 `Exps/result/<시각>_seed<N>/result.csv`, `result.txt`에 저장되고 `Exps/all_results.csv`에 누적된다.
+PicoDomain 결과 (seed 0~4). 평균 AP는 단일 모달리티와 비슷하지만, 탐지한 공격 엣지 수(TP)는 약 2배(+94%)입니다. Euler는 모든 seed에서 공격 엣지를 탐지하지 못했습니다.
 
-## 결과 (LANL, seed 0~4 평균)
+## Changes from ARGUS
 
-| 방법 | 평균 AP | 평균 Recall | ΔAP |
-|---|:---:|:---:|:---:|
-| Uni-Auth | 0.1397 | 0.6034 | — |
-| Uni-Flows | 0.1961 | 0.8050 | +40.4% |
-| Early Fusion (ARGUS 원래 구성) | 0.2101 | 0.7198 | +50.4% |
-| **Late Fusion (MAGNET)** | **0.2525** | **0.8287** | **+80.7%** |
-
-| 가설 | 조건 | AP | 판정 |
-|---|---|:---:|:---:|
-| H1 플로우 커버리지 | 플로우 30%만 사용 (seed 0) | 0.3693 → 0.3694 | 기각 |
-| H2 훈련/테스트 연속성 | 500,000초 공백 (seed 0) | 0.3693 → 0.4372 | 기각 |
-| H3 데이터 이종성 | 플로우를 인증 통계로 대체 (seed 0~4) | 0.2525 → 0.2495 | 기각 |
-
-## ARGUS 대비 변경 사항
-
-- `main.py`: `--flows` 동작 수정(`store_false` → `store_true`), `--seed`, `--data_path`, `--fusion`, `--bro`, H1~H3 옵션 추가, CERT/PicoDomain 추가
+- `main.py`: `--flows` 동작 수정(`store_false` → `store_true`). `--seed`, `--data_path`, `--fusion`, `--bro`, H1~H3 옵션 추가. CERT, PicoDomain 데이터셋 추가. `--encoder_name EULER` 추가
 - `models/argus.py`: Late Fusion(LANL, OpTC, PicoDomain), Uni-Flows, OpTC Early Fusion, CERT 모델 추가
 - `classification.py`: 결과 자동 저장, fusion/seed별 체크포인트
-- `loaders/`: OpTC ecar-bro, CERT, PicoDomain 전처리와 로더 추가, LANL H1/H3 설정 추가
-- `analysis/`: 데이터셋 요건(노드 커버리지, AENS) 계산
+- `loaders/`: OpTC ecar-bro, CERT(http 기반, logon 기반), PicoDomain 전처리와 로더 추가. LANL H1/H3 설정 추가
+- `baselines/euler/`: 비교 모델 Euler (2층 GCN + DropEdge 0.8)
 
-## 참고
+## Acknowledgments
 
-- J. Xu, X. Shu, and Z. Li, "Understanding and Bridging the Gap Between Unsupervised Network Representation Learning and Security Analytics," IEEE S&P 2024. https://github.com/C0ldstudy/Argus
+[ARGUS](https://github.com/C0ldstudy/Argus), [Euler](https://github.com/iHeartGraph/Euler), [LibAUC](https://github.com/Optimization-AI/LibAUC) 코드를 참고했습니다.
+
+## References
+
+- J. Xu, X. Shu, and Z. Li, "Understanding and Bridging the Gap Between Unsupervised Network Representation Learning and Security Analytics," IEEE S&P 2024.
+- I. J. King and H. H. Huang, "Euler: Detecting Network Lateral Movement via Scalable Temporal Link Prediction," NDSS 2022.
+- R. Paudel and H. H. Huang, "Pikachu: Temporal Walk Based Dynamic Graph Embedding for Network Anomaly Detection," IEEE/IFIP NOMS 2022.
 - A. D. Kent, "Comprehensive, Multi-Source Cyber-Security Events," Los Alamos National Laboratory, 2015.
 - DARPA, Operationally Transparent Cyber (OpTC) Data Release, 2020.
 - J. Glasser and B. Lindauer, "Bridging the Gap: A Pragmatic Approach to Generating Insider Threat Data," IEEE S&P Workshops, 2013.
-- S. Laprade, B. Bowman, and H. H. Huang, "PicoDomain: A Compact High-Fidelity Cybersecurity Dataset," arXiv:2008.09192, 2020.
+- C. Laprade, B. Bowman, and H. H. Huang, "PicoDomain: A Compact High-Fidelity Cybersecurity Dataset," arXiv:2008.09192, 2020.
