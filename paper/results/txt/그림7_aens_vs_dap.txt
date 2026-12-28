@@ -1,0 +1,5 @@
+dataset	AENS	AP_diff_MAGNET_minus_single	note
+LANL	1.0	0.1128	
+PicoDomain	0.6	0.0021	AP below random 0.545
+CERT (http)	0.1702	0.0	
+OpTC (ecar-bro)	0.0379	0.0	both near random (plotted at 0)

@@ -1,0 +1,6 @@
+times_seen_in_training	attack_edges
+1–10	23
+11–100	172
+101–1k	161
+1k–10k	129
+>10k	48

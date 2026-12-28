@@ -1,0 +1,5 @@
+주 모달리티	방법	AP	TP	FP
+logon (user→pc)	단일 모달리티	0.0011	440	368081
+logon (user→pc)	MAGNET	0.0008	41	158884
+http (user→domain)	단일 모달리티	0.0006	10	12541
+http (user→domain)	MAGNET	0.0006	5374	10597334

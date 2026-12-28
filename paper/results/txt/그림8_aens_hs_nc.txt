@@ -1,0 +1,5 @@
+dataset	AENS	HS	NC	note
+LANL	1.0	0.9158	0.771	
+PicoDomain	0.6	0.4726	1.0	
+CERT (http)	0.1702	0.9949	0.176	
+OpTC*	0.0379	0.4269	0.655	AENS·HS: ecar-bro graph, NC: original graph

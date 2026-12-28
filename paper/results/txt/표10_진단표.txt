@@ -1,0 +1,7 @@
+진단 단계	LANL	OpTC	CERT (http)	PicoDomain
+① 로그 연결 (D·E)	가능	보정 후 가능	가능	가능
+② 비교 대상 (C)	NC 77%	NC 66% (원본)	NC 18%	NC 100%
+③ 공격 신규성 (A)	AENS 1.00	AENS 0.04 (ecar-bro)	AENS 0.17	AENS 0.60
+④ 추가 정보 (B)	HS 0.92	HS 0.43 (ecar-bro)	HS 0.99	HS 0.47
+평가 조건 (F)	연속	공백 5.6일	연속	연속
+진단 결과	비교 가능	관측 부족	표현 한계	TP로만 해석

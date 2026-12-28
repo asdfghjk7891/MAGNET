@@ -1,0 +1,6 @@
+panel	graph	flow_matched_edges_pct	attack_new_pct	attack_seen_pct	denominator
+a	OpTC original	0.35			all graph edges
+a	OpTC ecar-bro	100.0			all graph edges
+b	LANL		100.0	0.0	291 unique pairs
+b	OpTC original		95.8	4.2	1,219 window edges
+b	OpTC ecar-bro		3.8	96.2	554 unique pairs

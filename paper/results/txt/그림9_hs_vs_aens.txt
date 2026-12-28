@@ -1,0 +1,5 @@
+dataset	HS	AENS	common_edges
+LANL	0.9158	1.0	
+PicoDomain	0.4726	0.6	
+CERT (http)	0.9949	0.1702	307.0
+OpTC (ecar-bro)	0.4269	0.0379	

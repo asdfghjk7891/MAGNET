@@ -17,3 +17,6 @@ venv/
 .vscode/
 .idea/
 tree.txt
+
+# 논문 결과 재현용 실험 기록은 포함
+!paper/code/all_results.csv

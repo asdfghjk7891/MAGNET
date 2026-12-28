@@ -1,0 +1,5 @@
+method	mean_AP
+Uni-Auth	0.1397
+Uni-Flows	0.1961
+Early Fusion	0.2101
+Late Fusion (MAGNET)	0.2525

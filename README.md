@@ -1,10 +1,18 @@
 # MAGNET
 
-**MAGNET: Late Fusion 기반 멀티모달 그래프 이상 탐지**
+**내부 이동 탐지 벤치마크의 관측 조건 분석 — MAGNET: Late Fusion 기반 멀티모달 그래프 이상 탐지**
+
+인천대학교 정보통신공학과 졸업논문 「내부 이동 탐지 벤치마크의 관측 조건 분석」(이용비, 지도교수 이은규)의 코드입니다.
+영문 논문: *Observability in Lateral Movement Detection Benchmarks: Attack Edge Novelty and Network Sensor Coverage*.
 
 MAGNET(Multi-modal Attack-aware Graph NETwork)은 인증 로그와 네트워크 플로우를 서로 다른 그래프 인코더로 처리한 뒤, 노드 임베딩 단계에서 합치는(Late Fusion) 내부 이동(lateral movement) 탐지 모델입니다.
 [ARGUS](https://github.com/C0ldstudy/Argus) (Xu et al., IEEE S&P 2024) 코드를 기반으로 구현했습니다.
-LANL 데이터셋에서 MAGNET의 평균 AP는 ARGUS의 Early Fusion보다 20.2% 높았습니다. 인증 로그만 쓰는 Euler보다는 약 5.3배, PIKACHU보다는 약 66배 높았습니다.
+논문에서는 MAGNET을 측정 도구로 써서 4개 공개 데이터셋(LANL, OpTC, CERT r6.2, PicoDomain)이 무엇을 평가하는지 분석하고, 데이터셋 진단 절차와 후보 지표(AENS, HS, NC)를 제안합니다.
+
+주요 결과:
+* LANL: MAGNET의 평균 AP 0.2525는 같은 BCE loss로 학습한 Early Fusion(0.2101)보다 20.2% 높습니다. 다만 Flows Encoder에 플로우 대신 인증 통계를 넣은 용량 맞춤 대조군(H3)도 0.2495여서 차이는 0.0030뿐입니다. 즉 독립된 네트워크 센서가 순수하게 기여했다고는 확인되지 않았습니다.
+* OpTC: 원본 그래프는 엣지의 0.35%만 플로우와 대응됩니다. 모든 엣지에 플로우가 있도록 다시 만든 ecar-bro 그래프에서는 공격 엣지의 96.2%(533/554)가 이미 훈련 구간에 있습니다. 센서 커버리지를 맞추는 전처리가 평가되는 공격 자체를 바꿉니다.
+* CERT r6.2, PicoDomain: AP 개선이 없습니다. PicoDomain은 선택한 임계값에서 탐지 수(TP)만 늘었습니다.
 
 ## Setup
 
@@ -92,6 +100,51 @@ LANL 결과 (seed 0~4 평균). ΔAP는 Uni-Auth 대비 변화율입니다. PIKAC
 
 PicoDomain 결과 (seed 0~4). 평균 AP는 단일 모달리티와 비슷하지만, 탐지한 공격 엣지 수(TP)는 약 2배(+94%)입니다. Euler는 모든 seed에서 공격 엣지를 탐지하지 못했습니다.
 
+## Dataset Diagnosis (AENS · HS · NC)
+
+전처리(`loaders/split_*.py`)를 마친 뒤 아래 스크립트로 진단 지표를 계산합니다. 공격 라벨만 있으면 되고 모델 학습은 필요 없습니다.
+
+```
+python analysis/diagnose.py --dataset all      # LANL, OPTC(ecar-bro), CERT(http), PICO
+```
+
+| 지표 | 정의 | 탐색적 기준 |
+|---|---|---|
+| AENS | 테스트 공격 엣지(고유 src–dst 쌍) 중 훈련 구간에 없던 비율 | ≥ 0.50 |
+| HS | 0.5·J<sub>dist</sub> + 0.5·F<sub>dist</sub> (J<sub>dist</sub> = 1 − 두 모달리티 엣지 집합의 Jaccard, F<sub>dist</sub> = 1 − 공통 엣지에서 시간 평균 특징의 \|Pearson 상관\|) | ≥ 0.45 |
+| NC | 주 그래프 노드 중 보조 모달리티에도 나타나는 노드 비율 | ≥ 0.70 |
+
+기준값은 4개 사례를 설명하도록 정한 값이라 새 데이터셋에서의 예측력은 검증되지 않았습니다.
+F<sub>dist</sub>는 모달리티마다 특징 차원이 달라, 인증 이벤트 수(엣지별 시간 평균)와 보조 모달리티의 각 수치 열 사이 \|상관\|의 평균으로 계산합니다(`--fdist max`로 최댓값 사용 가능).
+`diagnose.py`는 LANL의 전체 기록 기준 신규 비율(86.3%)과 OpTC 공격 엣지의 훈련 구간 등장 횟수 분포(논문 그림 6)도 함께 출력합니다.
+
+데이터셋별 개별 스크립트도 있습니다: `analysis/lanl_aens.py`, `analysis/optc_aens.py`(원본·ecar-bro), `analysis/lanl_coverage.py`, `analysis/optc_node_coverage.py`, `analysis/cert_node_coverage.py`.
+
+논문 보고값:
+
+| 데이터셋 | AENS | J<sub>dist</sub> | F<sub>dist</sub> | HS | NC |
+|---|---:|---:|---:|---:|---:|
+| LANL | 1.0000 | 0.9455 | 0.8860 | 0.9158 | 0.771 |
+| PicoDomain | 0.6000 | 0.0000 | 0.9452 | 0.4726 | 1.000 |
+| CERT (http) | 0.1702 | 0.9995 | 0.9903 | 0.9949 | 0.176 |
+| OpTC | 0.0379 (ecar-bro) | 0.0502 | 0.8037 | 0.4269 (ecar-bro) | 0.655 (원본) |
+
+LANL AENS는 실험 당시 결과(고유 쌍 291/291, 전체 기록 기준 251/291)와 같은 방식으로 계산합니다.
+HS의 F<sub>dist</sub>는 재현되지 않았습니다. PicoDomain을 다시 계산하면(스냅샷당 인증 수와 플로우당 평균 바이트의 상관) F<sub>dist</sub> 0.3171, HS 0.1586으로 논문 값(0.9452, 0.4726)과 다릅니다.
+
+## Paper Results (표·그림 재현)
+
+`paper/` 폴더에 논문의 표와 그래프 값, 생성 스크립트가 있습니다.
+
+```
+cd paper/code
+python make_results_and_figures.py            # all_results.csv(실험 기록)에서 표 1~10과 그림 3~9를 다시 만듦
+```
+
+* `paper/code/all_results.csv`: `main.py`가 누적 저장한 실험 기록(seed별 AP, Recall, TP, FP 등)
+* `paper/results/MAGNET_results.xlsx`, `paper/results/txt/`: 표 1~10, 그래프 값, seed별 원본 값
+* `paper/figures/`: 그림 3~9 (png, pdf)와 각 그래프의 값(`figures/data/`)
+
 ## Changes from ARGUS
 
 - `main.py`: `--flows` 동작 수정(`store_false` → `store_true`). `--seed`, `--data_path`, `--fusion`, `--bro`, H1~H3 옵션 추가. CERT, PicoDomain 데이터셋 추가. `--encoder_name EULER` 추가
@@ -99,6 +152,8 @@ PicoDomain 결과 (seed 0~4). 평균 AP는 단일 모달리티와 비슷하지�
 - `classification.py`: 결과 자동 저장, fusion/seed별 체크포인트
 - `loaders/`: OpTC ecar-bro, CERT(http 기반, logon 기반), PicoDomain 전처리와 로더 추가. LANL H1/H3 설정 추가
 - `baselines/euler/`: 비교 모델 Euler (2층 GCN + DropEdge 0.8)
+- `analysis/`: 데이터셋 진단 지표(AENS, HS, NC) 계산
+- `paper/`: 논문 표·그림 값과 생성 스크립트
 
 ## Acknowledgments
 
